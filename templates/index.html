@@ -1,0 +1,806 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>病历解析插件 - 可视化系统</title>
+    <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.7/dist/chart.umd.min.js"></script>
+    <style>
+        * { margin: 0; padding: 0; box-sizing: border-box; }
+        body {
+            font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', 'PingFang SC', 'Microsoft YaHei', sans-serif;
+            background: #f0f2f5;
+            color: #333;
+            min-height: 100vh;
+        }
+        .app-header {
+            background: linear-gradient(135deg, #1a73e8, #0d47a1);
+            color: white;
+            padding: 20px 32px;
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            box-shadow: 0 2px 8px rgba(0,0,0,0.15);
+        }
+        .app-header h1 {
+            font-size: 22px;
+            font-weight: 600;
+        }
+        .app-header .subtitle {
+            font-size: 13px;
+            opacity: 0.85;
+            margin-top: 4px;
+        }
+        .header-actions {
+            display: flex;
+            gap: 10px;
+            align-items: center;
+        }
+        .header-actions button, .header-actions label {
+            padding: 8px 16px;
+            border: 1px solid rgba(255,255,255,0.3);
+            border-radius: 6px;
+            background: rgba(255,255,255,0.15);
+            color: white;
+            cursor: pointer;
+            font-size: 13px;
+            transition: background 0.2s;
+        }
+        .header-actions button:hover, .header-actions label:hover {
+            background: rgba(255,255,255,0.25);
+        }
+        #fileUpload { display: none; }
+
+        .container {
+            max-width: 1400px;
+            margin: 0 auto;
+            padding: 24px 32px;
+        }
+
+        /* 统计卡片 */
+        .stats-grid {
+            display: grid;
+            grid-template-columns: repeat(auto-fill, minmax(180px, 1fr));
+            gap: 16px;
+            margin-bottom: 24px;
+        }
+        .stat-card {
+            background: white;
+            border-radius: 12px;
+            padding: 20px;
+            box-shadow: 0 1px 4px rgba(0,0,0,0.06);
+            text-align: center;
+            transition: transform 0.2s, box-shadow 0.2s;
+        }
+        .stat-card:hover {
+            transform: translateY(-2px);
+            box-shadow: 0 4px 12px rgba(0,0,0,0.1);
+        }
+        .stat-card .number {
+            font-size: 32px;
+            font-weight: 700;
+            color: #1a73e8;
+        }
+        .stat-card .label {
+            font-size: 13px;
+            color: #666;
+            margin-top: 6px;
+        }
+        .stat-card .icon {
+            font-size: 24px;
+            margin-bottom: 8px;
+        }
+
+        /* 图表行 */
+        .charts-row {
+            display: grid;
+            grid-template-columns: 1fr 1fr;
+            gap: 16px;
+            margin-bottom: 24px;
+        }
+        .chart-card {
+            background: white;
+            border-radius: 12px;
+            padding: 20px;
+            box-shadow: 0 1px 4px rgba(0,0,0,0.06);
+        }
+        .chart-card h3 {
+            font-size: 15px;
+            color: #555;
+            margin-bottom: 12px;
+        }
+        .chart-container {
+            position: relative;
+            height: 260px;
+        }
+
+        /* 病历列表 */
+        .section-header {
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            margin-bottom: 16px;
+        }
+        .section-header h2 {
+            font-size: 18px;
+            color: #333;
+        }
+        .search-box {
+            display: flex;
+            gap: 8px;
+        }
+        .search-box input {
+            padding: 8px 14px;
+            border: 1px solid #ddd;
+            border-radius: 6px;
+            font-size: 13px;
+            width: 240px;
+            outline: none;
+            transition: border-color 0.2s;
+        }
+        .search-box input:focus {
+            border-color: #1a73e8;
+        }
+
+        .record-grid {
+            display: grid;
+            grid-template-columns: repeat(auto-fill, minmax(380px, 1fr));
+            gap: 16px;
+        }
+        .record-card {
+            background: white;
+            border-radius: 12px;
+            overflow: hidden;
+            box-shadow: 0 1px 4px rgba(0,0,0,0.06);
+            transition: transform 0.2s, box-shadow 0.2s;
+            cursor: pointer;
+        }
+        .record-card:hover {
+            transform: translateY(-2px);
+            box-shadow: 0 4px 16px rgba(0,0,0,0.12);
+        }
+        .record-card-header {
+            padding: 16px 20px;
+            background: linear-gradient(135deg, #f8f9fa, #eef1f5);
+            border-bottom: 1px solid #eee;
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+        }
+        .record-card-header .patient-name {
+            font-size: 16px;
+            font-weight: 600;
+            color: #1a73e8;
+        }
+        .record-card-header .record-type {
+            font-size: 11px;
+            padding: 3px 10px;
+            border-radius: 12px;
+            font-weight: 500;
+        }
+        .type-门诊病历 { background: #e3f2fd; color: #1565c0; }
+        .type-住院病历 { background: #fce4ec; color: #c62828; }
+        .type-急诊病历 { background: #fff3e0; color: #e65100; }
+
+        .record-card-body {
+            padding: 16px 20px;
+        }
+        .record-card-body .info-row {
+            display: flex;
+            gap: 16px;
+            margin-bottom: 10px;
+            font-size: 13px;
+            color: #555;
+        }
+        .record-card-body .info-row .tag {
+            background: #f5f5f5;
+            padding: 2px 8px;
+            border-radius: 4px;
+            color: #666;
+        }
+        .record-card-body .diagnosis-list {
+            margin-top: 8px;
+        }
+        .record-card-body .diagnosis-item {
+            font-size: 13px;
+            padding: 4px 0;
+            color: #444;
+            border-bottom: 1px dashed #f0f0f0;
+        }
+        .record-card-body .diagnosis-item:last-child {
+            border-bottom: none;
+        }
+        .record-card-body .diagnosis-icd {
+            font-size: 11px;
+            color: #999;
+            margin-left: 6px;
+        }
+        .record-card-body .section-preview {
+            font-size: 12px;
+            color: #888;
+            margin-top: 8px;
+            display: -webkit-box;
+            -webkit-line-clamp: 2;
+            -webkit-box-orient: vertical;
+            overflow: hidden;
+        }
+
+        /* 详情模态框 */
+        .modal-overlay {
+            display: none;
+            position: fixed;
+            top: 0; left: 0; right: 0; bottom: 0;
+            background: rgba(0,0,0,0.5);
+            z-index: 1000;
+            justify-content: center;
+            align-items: flex-start;
+            overflow-y: auto;
+            padding: 40px 20px;
+        }
+        .modal-overlay.active { display: flex; }
+        .modal {
+            background: white;
+            border-radius: 16px;
+            width: 100%;
+            max-width: 900px;
+            box-shadow: 0 20px 60px rgba(0,0,0,0.2);
+            overflow: hidden;
+            animation: modalIn 0.3s ease;
+        }
+        @keyframes modalIn {
+            from { transform: translateY(30px); opacity: 0; }
+            to { transform: translateY(0); opacity: 1; }
+        }
+        .modal-header {
+            background: linear-gradient(135deg, #1a73e8, #0d47a1);
+            color: white;
+            padding: 24px 28px;
+            display: flex;
+            justify-content: space-between;
+            align-items: flex-start;
+        }
+        .modal-header .modal-title {
+            font-size: 20px;
+            font-weight: 600;
+        }
+        .modal-header .modal-meta {
+            font-size: 13px;
+            opacity: 0.85;
+            margin-top: 6px;
+        }
+        .modal-close {
+            background: none;
+            border: none;
+            color: white;
+            font-size: 28px;
+            cursor: pointer;
+            opacity: 0.7;
+            transition: opacity 0.2s;
+            padding: 0 4px;
+        }
+        .modal-close:hover { opacity: 1; }
+        .modal-body { padding: 28px; }
+        
+        .section-block {
+            margin-bottom: 24px;
+        }
+        .section-block:last-child { margin-bottom: 0; }
+        .section-block .section-title {
+            font-size: 15px;
+            font-weight: 600;
+            color: #1a73e8;
+            padding-bottom: 8px;
+            border-bottom: 2px solid #e8f0fe;
+            margin-bottom: 12px;
+        }
+        .section-block .section-content {
+            font-size: 14px;
+            line-height: 1.7;
+            color: #444;
+            white-space: pre-wrap;
+        }
+        .section-block .section-content .highlight {
+            background: #fff8e1;
+            padding: 1px 4px;
+            border-radius: 3px;
+        }
+
+        /* 诊断表格 */
+        .diagnosis-table {
+            width: 100%;
+            border-collapse: collapse;
+            font-size: 13px;
+        }
+        .diagnosis-table th {
+            background: #f5f7fa;
+            padding: 10px 14px;
+            text-align: left;
+            font-weight: 600;
+            color: #555;
+            border-bottom: 2px solid #e0e0e0;
+        }
+        .diagnosis-table td {
+            padding: 10px 14px;
+            border-bottom: 1px solid #f0f0f0;
+        }
+        .diagnosis-table tr:hover td {
+            background: #fafbfc;
+        }
+        .badge-primary {
+            background: #e3f2fd;
+            color: #1565c0;
+            padding: 2px 10px;
+            border-radius: 10px;
+            font-size: 12px;
+        }
+        .badge-secondary {
+            background: #f3e5f5;
+            color: #7b1fa2;
+            padding: 2px 10px;
+            border-radius: 10px;
+            font-size: 12px;
+        }
+
+        /* 药物卡片 */
+        .med-grid {
+            display: grid;
+            grid-template-columns: repeat(auto-fill, minmax(200px, 1fr));
+            gap: 10px;
+        }
+        .med-item {
+            background: #f8f9fa;
+            border-radius: 8px;
+            padding: 12px 16px;
+            border-left: 3px solid #1a73e8;
+        }
+        .med-item .med-name {
+            font-weight: 600;
+            font-size: 14px;
+            color: #333;
+        }
+        .med-item .med-detail {
+            font-size: 12px;
+            color: #888;
+            margin-top: 4px;
+        }
+
+        /* 生命体征卡片 */
+        .vital-grid {
+            display: grid;
+            grid-template-columns: repeat(auto-fill, minmax(110px, 1fr));
+            gap: 10px;
+        }
+        .vital-item {
+            text-align: center;
+            padding: 12px;
+            background: #f8f9fa;
+            border-radius: 8px;
+        }
+        .vital-item .vital-value {
+            font-size: 20px;
+            font-weight: 700;
+            color: #1a73e8;
+        }
+        .vital-item .vital-label {
+            font-size: 11px;
+            color: #888;
+            margin-top: 4px;
+        }
+
+        .empty-state {
+            text-align: center;
+            padding: 60px 20px;
+            color: #999;
+        }
+        .empty-state .empty-icon {
+            font-size: 48px;
+            margin-bottom: 16px;
+        }
+
+        .toast {
+            position: fixed;
+            bottom: 30px;
+            left: 50%;
+            transform: translateX(-50%);
+            background: #323232;
+            color: white;
+            padding: 12px 24px;
+            border-radius: 8px;
+            font-size: 14px;
+            z-index: 2000;
+            opacity: 0;
+            transition: opacity 0.3s;
+            pointer-events: none;
+        }
+        .toast.show { opacity: 1; }
+
+        @media (max-width: 768px) {
+            .container { padding: 16px; }
+            .charts-row { grid-template-columns: 1fr; }
+            .record-grid { grid-template-columns: 1fr; }
+            .app-header { flex-direction: column; gap: 12px; text-align: center; }
+            .header-actions { width: 100%; justify-content: center; flex-wrap: wrap; }
+            .stats-grid { grid-template-columns: repeat(2, 1fr); }
+        }
+    </style>
+</head>
+<body>
+    <header class="app-header">
+        <div>
+            <h1>🏥 病历解析插件</h1>
+            <div class="subtitle">基于规则解析的医疗病历结构化展示系统</div>
+        </div>
+        <div class="header-actions">
+            <label for="fileUpload">📁 上传病历文件</label>
+            <input type="file" id="fileUpload" accept=".txt">
+            <button onclick="refreshData()">🔄 刷新数据</button>
+        </div>
+    </header>
+
+    <div class="container">
+        <!-- 统计面板 -->
+        <div class="stats-grid" id="statsGrid">
+            <div class="stat-card">
+                <div class="icon">📋</div>
+                <div class="number" id="totalRecords">{{ total }}</div>
+                <div class="label">病历总数</div>
+            </div>
+            <div class="stat-card">
+                <div class="icon">🏥</div>
+                <div class="number" id="typeCount">{{ stats.get('types', {})|length }}</div>
+                <div class="label">病历类型</div>
+            </div>
+            <div class="stat-card">
+                <div class="icon">👤</div>
+                <div class="number" id="maleCount">{{ stats.get('genders', {}).get('男', 0) }}</div>
+                <div class="label">男性患者</div>
+            </div>
+            <div class="stat-card">
+                <div class="icon">👩</div>
+                <div class="number" id="femaleCount">{{ stats.get('genders', {}).get('女', 0) }}</div>
+                <div class="label">女性患者</div>
+            </div>
+            <div class="stat-card">
+                <div class="icon">🔬</div>
+                <div class="number" id="diagnosisCount">{{ stats.get('common_diagnoses', [])|length }}</div>
+                <div class="label">诊断类型数</div>
+            </div>
+            <div class="stat-card">
+                <div class="icon">💊</div>
+                <div class="number" id="avgAge">{{ stats.get('avg_age', '-') }}</div>
+                <div class="label">平均年龄</div>
+            </div>
+        </div>
+
+        <!-- 图表行 -->
+        <div class="charts-row">
+            <div class="chart-card">
+                <h3>📊 年龄分布</h3>
+                <div class="chart-container">
+                    <canvas id="ageChart"></canvas>
+                </div>
+            </div>
+            <div class="chart-card">
+                <h3>📊 性别分布</h3>
+                <div class="chart-container">
+                    <canvas id="genderChart"></canvas>
+                </div>
+            </div>
+        </div>
+
+        <!-- 病历列表 -->
+        <div class="section-header">
+            <h2>📄 病历记录</h2>
+            <div class="search-box">
+                <input type="text" id="searchInput" placeholder="搜索患者姓名、诊断..." oninput="filterRecords()">
+            </div>
+        </div>
+        <div class="record-grid" id="recordGrid">
+            {% for record in records %}
+            <div class="record-card" onclick="openDetail({{ loop.index0 }})" data-name="{{ record.name }}" data-diagnoses="{{ record.diagnoses|map(attribute='name')|join(',') }}">
+                <div class="record-card-header">
+                    <span class="patient-name">{{ record.name }}</span>
+                    <span class="record-type type-{{ record.type }}">{{ record.type }}</span>
+                </div>
+                <div class="record-card-body">
+                    <div class="info-row">
+                        <span class="tag">🧑 {{ record.gender }}</span>
+                        <span class="tag">🎂 {{ record.age }}</span>
+                        {% if record.patient_info %}
+                        <span class="tag">🏷 {{ record.patient_info.get('病历号','') }}</span>
+                        {% endif %}
+                    </div>
+                    {% if record.diagnoses %}
+                    <div class="diagnosis-list">
+                        {% for diag in record.diagnoses[:3] %}
+                        <div class="diagnosis-item">
+                            {{ diag.name }}
+                            {% if diag.icd %}<span class="diagnosis-icd">[{{ diag.icd }}]</span>{% endif %}
+                        </div>
+                        {% endfor %}
+                        {% if record.diagnoses|length > 3 %}
+                        <div class="diagnosis-item" style="color:#999;">... 还有 {{ record.diagnoses|length - 3 }} 项</div>
+                        {% endif %}
+                    </div>
+                    {% endif %}
+                    {% if record.sections.get('主诉') %}
+                    <div class="section-preview">{{ record.sections['主诉'] }}</div>
+                    {% endif %}
+                </div>
+            </div>
+            {% endfor %}
+        </div>
+    </div>
+
+    <!-- 详情模态框 -->
+    <div class="modal-overlay" id="detailModal">
+        <div class="modal">
+            <div class="modal-header">
+                <div>
+                    <div class="modal-title" id="modalTitle">患者姓名</div>
+                    <div class="modal-meta" id="modalMeta">病历信息</div>
+                </div>
+                <button class="modal-close" onclick="closeDetail()">&times;</button>
+            </div>
+            <div class="modal-body" id="modalBody">
+                <!-- 动态填充 -->
+            </div>
+        </div>
+    </div>
+
+    <!-- Toast -->
+    <div class="toast" id="toast"></div>
+
+    <script>
+        // 存储病历数据
+        let records = {{ records | tojson }};
+        let stats = {{ stats | tojson }};
+        let chartInstances = {};
+
+        // 初始化图表
+        function initCharts() {
+            // 年龄分布
+            const ageCtx = document.getElementById('ageChart').getContext('2d');
+            const ageData = stats.age_groups || {'0-18':0,'19-40':0,'41-60':0,'61-80':0,'80+':0};
+            chartInstances.age = new Chart(ageCtx, {
+                type: 'bar',
+                data: {
+                    labels: Object.keys(ageData),
+                    datasets: [{
+                        label: '患者人数',
+                        data: Object.values(ageData),
+                        backgroundColor: ['#42a5f5','#66bb6a','#ffa726','#ef5350','#ab47bc'],
+                        borderRadius: 4
+                    }]
+                },
+                options: {
+                    responsive: true,
+                    maintainAspectRatio: false,
+                    plugins: { legend: { display: false } },
+                    scales: {
+                        y: { beginAtZero: true, ticks: { stepSize: 1 } }
+                    }
+                }
+            });
+
+            // 性别分布
+            const genderCtx = document.getElementById('genderChart').getContext('2d');
+            const genderData = stats.genders || {'男':0,'女':0};
+            chartInstances.gender = new Chart(genderCtx, {
+                type: 'doughnut',
+                data: {
+                    labels: Object.keys(genderData),
+                    datasets: [{
+                        data: Object.values(genderData),
+                        backgroundColor: ['#42a5f5', '#ef5350'],
+                        borderWidth: 0
+                    }]
+                },
+                options: {
+                    responsive: true,
+                    maintainAspectRatio: false,
+                    plugins: {
+                        legend: { position: 'bottom' }
+                    }
+                }
+            });
+        }
+
+        // 打开详情
+        function openDetail(index) {
+            const record = records[index];
+            if (!record) return;
+
+            document.getElementById('modalTitle').textContent = `🧑 ${record.name || '未知'}`;
+            document.getElementById('modalMeta').textContent = 
+                `${record.gender || '未知'} | ${record.age || '未知'} | ${record.type || '未知'} | ${record.patient_info?.病历号 || ''}`;
+
+            let html = '';
+
+            // 基本信息
+            if (record.patient_info) {
+                html += `<div class="section-block">
+                    <div class="section-title">📋 患者基本信息</div>
+                    <div class="section-content">`;
+                for (const [key, val] of Object.entries(record.patient_info)) {
+                    html += `<strong>${key}：</strong>${val}<br>`;
+                }
+                html += `</div></div>`;
+            }
+
+            // 生命体征
+            if (record.vital_signs && Object.keys(record.vital_signs).length > 0) {
+                html += `<div class="section-block">
+                    <div class="section-title">❤️ 生命体征</div>
+                    <div class="vital-grid">`;
+                for (const [key, val] of Object.entries(record.vital_signs)) {
+                    html += `<div class="vital-item">
+                        <div class="vital-value">${val}</div>
+                        <div class="vital-label">${key}</div>
+                    </div>`;
+                }
+                html += `</div></div>`;
+            }
+
+            // 诊断信息
+            if (record.diagnoses && record.diagnoses.length > 0) {
+                html += `<div class="section-block">
+                    <div class="section-title">🔬 诊断</div>
+                    <table class="diagnosis-table">
+                        <thead><tr>
+                            <th>#</th>
+                            <th>诊断名称</th>
+                            <th>ICD编码</th>
+                            <th>诊断类型</th>
+                        </tr></thead>
+                        <tbody>`;
+                record.diagnoses.forEach((d, i) => {
+                    const badgeClass = d.type === '主要诊断' ? 'badge-primary' : 'badge-secondary';
+                    html += `<tr>
+                        <td>${d.index || (i+1)}</td>
+                        <td><strong>${d.name}</strong></td>
+                        <td>${d.icd || '-'}</td>
+                        <td><span class="${badgeClass}">${d.type || '-'}</span></td>
+                    </tr>`;
+                });
+                html += `</tbody></table></div>`;
+            }
+
+            // 药物信息
+            if (record.medications && record.medications.length > 0) {
+                const validMeds = record.medications.filter(m => m.name);
+                if (validMeds.length > 0) {
+                    html += `<div class="section-block">
+                        <div class="section-title">💊 用药方案</div>
+                        <div class="med-grid">`;
+                    validMeds.forEach(m => {
+                        html += `<div class="med-item">
+                            <div class="med-name">${m.name}</div>
+                            <div class="med-detail">${[m.dosage, m.route, m.frequency].filter(Boolean).join(' · ')}</div>
+                        </div>`;
+                    });
+                    html += `</div></div>`;
+                }
+            }
+
+            // 其他章节
+            for (const [sectionName, content] of Object.entries(record.sections)) {
+                if (!content) continue;
+                // 跳过已经展示的章节
+                if (['患者基本信息'].includes(sectionName)) continue;
+                html += `<div class="section-block">
+                    <div class="section-title">📝 ${sectionName}</div>
+                    <div class="section-content">${content}</div>
+                </div>`;
+            }
+
+            // 辅助检查（如果独立存在）
+            if (record.lab_results) {
+                html += `<div class="section-block">
+                    <div class="section-title">🧪 辅助检查</div>
+                    <div class="section-content">${record.lab_results}</div>
+                </div>`;
+            }
+
+            document.getElementById('modalBody').innerHTML = html;
+            document.getElementById('detailModal').classList.add('active');
+            document.body.style.overflow = 'hidden';
+        }
+
+        function closeDetail() {
+            document.getElementById('detailModal').classList.remove('active');
+            document.body.style.overflow = '';
+        }
+
+        // 点击遮罩关闭
+        document.getElementById('detailModal').addEventListener('click', function(e) {
+            if (e.target === this) closeDetail();
+        });
+        document.addEventListener('keydown', function(e) {
+            if (e.key === 'Escape') closeDetail();
+        });
+
+        // 搜索过滤
+        function filterRecords() {
+            const query = document.getElementById('searchInput').value.trim().toLowerCase();
+            const cards = document.querySelectorAll('.record-card');
+            cards.forEach(card => {
+                const name = card.getAttribute('data-name').toLowerCase();
+                const diagnoses = card.getAttribute('data-diagnoses').toLowerCase();
+                const match = name.includes(query) || diagnoses.includes(query);
+                card.style.display = match ? '' : 'none';
+            });
+        }
+
+        // 刷新数据
+        function refreshData() {
+            fetch('/api/refresh')
+                .then(r => r.json())
+                .then(data => {
+                    if (data.status === 'ok') {
+                        location.reload();
+                    }
+                });
+        }
+
+        // 上传文件
+        document.getElementById('fileUpload').addEventListener('change', function(e) {
+            const file = e.target.files[0];
+            if (!file) return;
+            const formData = new FormData();
+            formData.append('file', file);
+            showToast('正在上传文件...');
+            fetch('/api/upload', { method: 'POST', body: formData })
+                .then(r => r.json())
+                .then(data => {
+                    if (data.status === 'ok') {
+                        showToast('文件已上传，正在解析（LLM解析可能需要30秒-2分钟）...');
+                        // 轮询解析状态
+                        const timer = setInterval(() => {
+                            fetch('/api/parse-status')
+                                .then(r => r.json())
+                                .then(status => {
+                                    if (!status.parsing) {
+                                        clearInterval(timer);
+                                        if (status.error) {
+                                            showToast('解析失败: ' + status.error);
+                                        } else {
+                                            showToast('解析完成，共 ' + status.total + ' 条病历记录');
+                                            setTimeout(() => location.reload(), 800);
+                                        }
+                                    }
+                                });
+                        }, 3000);
+                    } else {
+                        showToast(data.message || '上传成功');
+                    }
+                })
+                .catch(() => showToast('上传失败'));
+            this.value = '';
+        });
+
+        function showToast(msg) {
+            const t = document.getElementById('toast');
+            t.textContent = msg;
+            t.classList.add('show');
+            setTimeout(() => t.classList.remove('show'), 3000);
+        }
+
+        // 计算平均年龄
+        document.addEventListener('DOMContentLoaded', function() {
+            if (records.length > 0) {
+                let totalAge = 0, count = 0;
+                records.forEach(r => {
+                    const ageStr = String(r.age || '');
+                    const m = ageStr.match(/(\d+)/);
+                    if (m) { totalAge += parseInt(m[1]); count++; }
+                });
+                if (count > 0) {
+                    document.getElementById('avgAge').textContent = (totalAge/count).toFixed(1) + '岁';
+                }
+            }
+            initCharts();
+        });
+    </script>
+</body>
+</html>
